@@ -1,0 +1,65 @@
+<script>
+// 進階報告的總評／日記／待辦／提問：解鎖後先顯示「整理中」，寫好後換上；?off=1 模擬連不上，應該改用規則文字
+window.__errs = [];
+window.addEventListener('error', function (e) { __errs.push(String(e.message) + ' @' + e.lineno); });
+(async function () {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const shot = async n => { document.title = 'SHOT:' + n; for (let i = 0; i < 200 && document.title !== 'ACK:' + n; i++) await sleep(40); };
+  const G = () => window.__G;
+  const Q = new URLSearchParams(location.search), OFF = Q.get('off') === '1', TAG = Q.get('tag') || 'd';
+  const drain = async () => { for (let k = 0; k < 12 && (G().DLG() || G().busy()); k++) { const b = document.querySelector('#dlg .opt'); if (b) b.click(); else if (G().DLG()) G().closeDlg(); await sleep(400); } };
+  const txt = q => { const e = document.querySelector(q); return e ? (e.hidden ? '[hidden]' : e.textContent.trim().slice(0, 70)) : '[none]'; };
+  try {
+    for (let i = 0; i < 60 && !document.getElementById('startBtn'); i++) await sleep(250);
+    await sleep(500);
+    document.getElementById('startBtn').click(); await sleep(300);
+    for (const p of [1, 1, 1, 0, 0]) { document.querySelectorAll('.qopt')[p].click(); await sleep(200); }
+    for (let k = 0; k < 20 && !document.getElementById('tutSkip'); k++) await sleep(200);
+    document.getElementById('tutSkip').click(); await sleep(300);
+    for (let k = 0; k < 5 && document.querySelector('.coach .cskip'); k++) { document.querySelector('.coach .cskip').click(); await sleep(400); }
+    G().go('shelter', 120); await sleep(900);
+    G().adopt(G().DOGS[0]); await sleep(400); await drain();
+    document.querySelectorAll('.cutin').forEach(e => e.hidden = true);
+    await sleep(2500); await drain();
+    G().startLiving(); await sleep(2500); await drain();
+    const S = G().S(); S.min = 7 * 60 + 30; G().hud(true); await sleep(500);
+    G().runEvent(G().EVENTS[0]); await sleep(1200); await drain(); await sleep(600); await drain();
+    G().goWork(); await sleep(2600); G().endAway(); await sleep(1500); await drain();
+    if (Q.get('rich')) {
+      // 比較完整的一天：上班 9.5 小時、拆家一次、有散步和陪伴
+      S.worked = true; S.leftAt = 9.5 * 60; S.backAt = 19 * 60;
+      Object.assign(S.ta, { walkMin: 20, pets: 2, sits: 1, cleans: 1, chews: 1, onTime: 2, late: 1 });
+      [['07:05', '餵阿福吃飯'], ['07:40', '帶阿福散步 20 分鐘'], ['09:30', '出門上班'], ['13:10', '阿福咬了鞋子', true], ['19:00', '下班回家'], ['19:20', '清理咬壞的鞋子'], ['21:40', '陪阿福窩在沙發']].forEach(x => S.log.push({ t: x[0], text: x[1], bad: !!x[2], icon: 'check' }));
+      S.log.sort((a, b) => a.t < b.t ? -1 : 1);
+    }
+    S.min = 22 * 60; G().finish('sleep'); await sleep(3500);
+    for (let k = 0; k < 6; k++) { const b = document.querySelector('#recap button, .screen button, #dlg .opt'); if (!b) break; b.click(); await sleep(1200); }
+    await sleep(1200);
+    if (OFF) window.fetch = () => Promise.reject(new Error('offline test'));
+    else { const f0 = window.fetch; window.fetch = (u, o) => { if (o && o.method === 'POST') window.__sent = o.body; return f0(u, o).then(r => { r.clone().json().then(j => { window.__got = { model: j.model, via: j.via, skipped: j.skipped, error: j.error }; }).catch(() => {}); return r; }); }; }
+    const t0 = Date.now();
+    document.getElementById('unlockBtn').click();
+    await sleep(1400);
+    document.getElementById('pro').scrollIntoView({ block: 'start' }); await sleep(300);
+    __errs.push('wait: sum=' + txt('#wSum') + ' | snap=' + (document.getElementById('snapBtn') || {}).disabled);
+    await shot(TAG + '-1-waiting');
+    for (let i = 0; i < 120 && document.querySelector('#pro .rwait'); i++) await sleep(250);
+    __errs.push('took ' + ((Date.now() - t0) / 1000).toFixed(1) + 's, still waiting=' + !!document.querySelector('#pro .rwait'));
+    __errs.push('sum=' + txt('#wSum'));
+    __errs.push('todo=' + txt('#wTodo'));
+    __errs.push('diary=' + txt('#wDiary'));
+    __errs.push('qs=' + txt('#wQs'));
+    __errs.push('foot=' + txt('#wFoot'));
+    __errs.push('snapDisabled=' + document.getElementById('snapBtn').disabled);
+    __errs.push('got=' + JSON.stringify(window.__got || null));
+    if (Q.get('dump')) { __errs.push('sent=' + (window.__sent || '')); const e = document.querySelector('#wDiary p'); __errs.push('diaryFull=' + (e ? e.textContent : '')); }
+    let saved = ''; try { saved = JSON.parse(localStorage.getItem('xiangyu-reports'))[0].html; } catch (e) {}
+    __errs.push('saved: rwait=' + saved.includes('rwait') + ' diary=' + /id="wDiary"(?! hidden)/.test(saved));
+    document.getElementById('pro').scrollIntoView({ block: 'start' }); await sleep(300);
+    await shot(TAG + '-2-written');
+    await shot('FULL-' + TAG + '-3-full');
+  } catch (e) { __errs.push('HARNESS ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
+  const out = document.createElement('pre'); out.id = 'errs'; out.textContent = 'ERRS: ' + JSON.stringify(__errs); out.style.display = 'none'; document.body.appendChild(out);
+  document.title = 'DONE';
+})();
+</script>

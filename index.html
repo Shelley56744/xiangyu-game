@@ -493,6 +493,14 @@ img { max-width: 100%; }
 .rtodo b { font-size: 16px; }
 .rtodo ol { margin: 6px 0 0; padding-left: 22px; }
 .rtodo li { font-weight: 700; }
+.rtodo li small { display: block; font-size: 14px; font-weight: 500; color: #5E4D40; margin: 2px 0 4px; }
+.rdiary { padding: 14px 18px; background: #EAF5EC; border-radius: 12px; display: flex; flex-direction: column; gap: 6px; }
+.rdiary b { font-size: 16px; }
+.rdiary p { line-height: 1.85; }
+.rwait { color: #7A6656; font-weight: 700; }
+.rwait::after { content: '．．．'; display: inline-block; vertical-align: bottom; overflow: hidden; white-space: nowrap; width: 0; animation: rdots 1.6s steps(4, jump-none) infinite; }
+@keyframes rdots { to { width: 3em; } }
+@media (prefers-reduced-motion: reduce) { .rwait::after { animation: none; width: 3em; } }
 /* 02 timeline */
 .tl { position: relative; height: 92px; margin: 0 10px; }
 .tl-bar { position: absolute; left: 0; right: 0; top: 34px; height: 20px; border-radius: 10px; background: #EFE6D8; overflow: hidden; }
@@ -2408,7 +2416,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     if (e.time) { S.time += e.time; chips.push(['clock2', '每天 +' + Math.round(e.time * 60) + ' 分', '']); }
     if (ch.good) S.ta.good += 1; if (ch.bad) S.ta.bad += 1;
     sfx(ch.bad || ch.end ? 'bad' : 'good'); if (ch.bad) shakeT = 0.35;
-    S.decisions.push({ title: ev.text, choice: ch.t, bad: ch.bad || null });
+    S.decisions.push({ title: ev.text, choice: ch.t, bad: ch.bad || null, r: ch.r });
     addLog(ch.t + '：' + ch.r, !!ch.bad, ch.i);
     if (ch.flag) S.flags[ch.flag] = true;
     openDlg({ who: DLG.who, text: ch.r, chips: chips, opts: [{ i: ch.end ? 'broken' : 'check', t: ch.end ? '結束今天' : '繼續', main: true, fn: function () {
@@ -3665,6 +3673,46 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     h += '</div><div class="tl-key"><span><i class="tl-seg home"></i>你在家</span>' + (D.left != null ? '<span><i class="tl-seg away"></i>你上班、牠自己在家</span>' : '') + '<span><i class="tl-dot"></i>照顧紀錄</span><span><i class="tl-dot bad"></i>要注意的事</span></div>';
     return h;
   }
+  /* 總評、日記、待辦、提問：交給報告 Worker（worker/ 資料夾）依今天的紀錄撰寫；失敗或太久就用規則文字 */
+  var WRITE_URL = 'https://xiangyu-report.nga10291231.workers.dev';
+  function writeInput(D) {
+    var d = D.d, ta = S.ta;
+    return {
+      dog: { name: d.name, age: d.age, size: d.sizeL, traits: d.traits, energy: d.energy, anxiety: d.anxiety, puppy: !!d.puppy, senior: !!d.senior, skin: !!d.skin },
+      life: { 住處: condLabel('home'), 生活型態: condLabel('life'), 平日陪伴: condLabel('time'), 每月預算: condLabel('budget') },
+      type: { name: D.ty.name, tl: D.ty.tl },
+      scores: { overall: D.Rz.overall, grade: D.grade[0] + '・' + D.grade[1], dims: D.Rz.dims.reduce(function (o, x) { o[x[0]] = x[1]; return o; }, {}) },
+      dimLine: D.dimLine,
+      facts: { 自己在家: D.left != null ? dur(D.alone) : '沒有，你一整天都在家', 散步分鐘: Math.round(ta.walkMin), 玩球次數: ta.plays, 摸摸陪坐次數: ta.pets + ta.sits, 清理次數: ta.cleans, 準時完成: ta.onTime, 晚了: ta.late, 餓太久: ta.missed ? '有' : '沒有', 拆家次數: ta.chews, 尿在地上次數: ta.accidents, 鄰居抱怨叫聲: ta.barks ? '有' : '沒有', 花費: fmt(ta.spent) },
+      budget: '每月約 ' + fmt(D.monthly) + '，佔預算 ' + Math.round(D.monthly / D.cap * 100) + '%',
+      decisions: S.decisions.map(function (x) { return { 情境: x.title, 你的選擇: x.choice, 可能的結果: x.r || '', 建議: x.bad || '' }; }),
+      concerns: D.risks.filter(function (r) { return r[0] === '生活條件'; }).map(function (r) { return { 風險: r[1], 建議: r[2] }; }),
+      logs: D.logs.filter(function (e) { return !S.decisions.some(function (x) { return x.r && e.text === x.choice + '：' + x.r; }); }).slice(-40).map(function (e) { return e.bad ? { t: e.t, text: e.text, bad: true } : { t: e.t, text: e.text }; })
+    };
+  }
+  function fetchWrite(D) {
+    return new Promise(function (res) {
+      if (!window.fetch || !WRITE_URL) { res(null); return; }
+      var ctl = window.AbortController ? new AbortController() : null, done = false;
+      var fin = function (v) { if (done) return; done = true; clearTimeout(t); res(v); };
+      var t = setTimeout(function () { if (ctl) ctl.abort(); fin(null); }, 16000);
+      fetch(WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(writeInput(D)), signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { var w = j && j.ok && j.report; fin(w && w.summary && w.diary && w.todo && w.todo.length && w.questions && w.questions.length ? w : null); })
+        .catch(function () { fin(null); });
+    });
+  }
+  function writeParts(D) {
+    var n = D.d.name, W = D.write, wait = D.writing, lead = '你今天照顧' + n + '的方式最接近「' + D.ty.name + '」。';
+    var WAIT = '<span class="rwait">正在依你今天的紀錄整理</span>';
+    return {
+      sum: wait ? WAIT : W ? lead.replace('你今天', '你') + esc(W.summary) : lead + (D.top[0][1] >= 50 ? '表現最好的是' : '每一項都還有進步空間，相對最好的是') + '<b>' + D.top[0][0] + '</b>（' + D.dimLine[D.top[0][0]] + '），最需要加強的是<b>' + D.top[D.top.length - 1][0] + '</b>（' + D.dimLine[D.top[D.top.length - 1][0]] + '）。',
+      todo: wait ? '<li>' + WAIT + '</li>' : W ? W.todo.map(function (x) { return '<li>' + esc(x.title) + '<small>' + esc(x.how) + '</small></li>'; }).join('') : D.todo.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join(''),
+      diary: wait ? '<b>' + n + '的日記</b><p>' + WAIT + '</p>' : W ? '<b>' + n + '的日記</b><p>' + esc(W.diary) + '</p>' : '',
+      qs: wait ? '<li>' + WAIT + '</li>' : (W ? W.questions : D.qs).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join(''),
+      foot: '本報告依你在《相遇》裡的操作產生。分數與等級用固定規則計算' + (W ? '；總評、' + n + '的日記、待辦事項和提問由語言模型依今天的紀錄撰寫，可能有不精確的地方' : '，建議也依規則挑選') + '。只供領養前自我檢查，不能取代獸醫建議或正式的領養審核。狗狗、店家、收容所和品牌都是虛構的。'
+    };
+  }
   function reportDoc(D, unlocked) {
     var d = D.d, ty = D.ty, n = d.name, gc = D.grade;
     var sec = function (no, title, note, body) { return '<section class="rsec"><div class="rsec-h"><span class="no">' + no + '</span><h4>' + title + '</h4>' + (note ? '<p>' + note + '</p>' : '') + '</div>' + body + '</section>'; };
@@ -3683,10 +3731,11 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
         '<div class="rcta-r"><span class="pr"><small>一次付清</small><b>NT$149</b></span><button class="unlock" type="button" id="unlockBtn">解鎖報告</button><small>示範版，不會真的付款</small></div></div>' +
         '</div></article>';
     }
+    var P = writeParts(D);
     var s1 = '<div class="rscore"><div class="gwrap g-' + gc[2] + '">' + gaugeSVG(D.Rz.overall, 'g-' + gc[2]) + '<span class="grade">等級 ' + gc[0] + '・' + gc[1] + '</span></div><div class="rsum">' +
-      '<p>你今天照顧' + n + '的方式最接近「' + ty.name + '」。' + (D.top[0][1] >= 50 ? '表現最好的是' : '每一項都還有進步空間，相對最好的是') + '<b>' + D.top[0][0] + '</b>（' + D.dimLine[D.top[0][0]] + '），最需要加強的是<b>' + D.top[D.top.length - 1][0] + '</b>（' + D.dimLine[D.top[D.top.length - 1][0]] + '）。</p>' +
+      '<p id="wSum">' + P.sum + '</p>' +
       '<div class="rdims">' + D.Rz.dims.map(function (x) { return '<div><span>' + x[0] + '</span><i><b style="width:' + x[1] + '%"></b></i><em>' + x[1] + '</em><small>' + D.dimLine[x[0]] + '</small></div>'; }).join('') + '</div></div></div>' +
-      '<div class="rtodo"><b>領養前最需要先處理的 3 件事</b><ol>' + D.todo.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>';
+      '<div class="rtodo"><b>領養前最需要先處理的 3 件事</b><ol id="wTodo">' + P.todo + '</ol></div>';
     var pctB = Math.round(D.monthly / D.cap * 100);
     var s3 = '<div class="rbudget"><div class="rb-bar"><i style="width:' + Math.min(100, pctB) + '%" class="' + (pctB > 100 ? 'over' : '') + '"></i></div><p><b>' + fmt(D.monthly) + '</b> / 每月預算 ' + fmt(D.cap) + '（' + pctB + '%）</p></div>' +
       '<table class="rtable"><thead><tr><th>項目</th><th class="n">每月</th></tr></thead><tbody>' + D.rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td class="n">' + fmt(r[1]) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td>合計</td><td class="n">' + fmt(D.monthly) + '</td></tr></tfoot></table>' +
@@ -3694,13 +3743,13 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     var s4 = D.risks.length ? '<table class="rtable risk"><thead><tr><th>項目</th><th>今天的情形</th><th>建議做法</th></tr></thead><tbody>' + D.risks.map(function (r) { return '<tr><td><b>' + r[0] + '</b></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p>今天沒有發生需要特別處理的狀況。' + esc(ty.watch) + '</p>';
     var s5 = '<div class="rweeks">' + D.check.map(function (w) { return '<div><b>' + w[0] + '</b><ul>' + w[1].map(function (x) { return '<li><i class="box"></i>' + esc(x) + '</li>'; }).join('') + '</ul></div>'; }).join('') + '</div>';
     var s6 = '<p>' + nutrition(d) + '</p><p class="rnote">僅供參考，換糧與份量請以獸醫建議為準。</p>';
-    var s7 = '<ol class="rqs">' + D.qs.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
+    var s7 = '<ol class="rqs" id="wQs">' + P.qs + '</ol>';
     var s8 = '<ul class="rlog">' + D.logs.map(function (e) { return '<li class="' + (e.bad ? 'bad' : '') + '"><span>' + e.t + '</span>' + esc(e.text) + '</li>'; }).join('') + '</ul>';
     var app = '<ul class="rcoupons"><li>專用配方飼料 <span class="brandtag">合作品牌</span><span class="coupon">首購折 NT$150</span></li>' + D.picks.map(function (p) { return '<li>' + p.it.name + '（' + p.why + '）<span class="coupon">折 NT$100</span></li>'; }).join('') + '</ul>';
     return '<article class="rdoc" id="rdoc">' + head + '<div class="rdoc-body">' +
-      sec('01', '總評', '', s1) + sec('02', '你的平日一天', '', s2) + sec('03', '每月預算', '', s3) + sec('04', '照護風險與對策', '', s4) +
+      sec('01', '總評', '', s1) + sec('02', '你的平日一天', '', s2 + '<div class="rdiary" id="wDiary"' + (P.diary ? '' : ' hidden') + '>' + P.diary + '</div>') + sec('03', '每月預算', '', s3) + sec('04', '照護風險與對策', '', s4) +
       sec('05', '30 天準備清單', '帶' + n + '回家後', s5) + sec('06', '營養建議', '', s6) + sec('07', '去收容所要問的 5 個問題', '', s7) + sec('08', '今天的照顧紀錄', '共 ' + D.logs.length + ' 筆', s8) + sec('附錄', '合作品牌優惠', '', app) +
-      '</div><footer class="rdoc-foot"><p>本報告依你在《相遇》裡的操作產生，分數與建議用固定規則計算，只供領養前自我檢查，不能取代獸醫建議或正式的領養審核。狗狗、店家、收容所和品牌都是虛構的。</p><p>' + D.id + '・' + D.date + '</p></footer></article>';
+      '</div><footer class="rdoc-foot"><p id="wFoot">' + P.foot + '</p><p>' + D.id + '・' + D.date + '</p></footer></article>';
   }
   /* keeping it: saved in this browser, and an image the player can hold on to */
   var REP_KEY = 'xiangyu-reports';
@@ -3808,18 +3857,35 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
       $('regionCard').innerHTML = html;
       $('regionCard').querySelectorAll('.cty').forEach(function (bt) { bt.addEventListener('click', function () { county = bt.dataset.c; renderRegion(); }); });
     }
+    var WR = { st: 'idle', rep: null };
+    function writeD() { var D = reportData(Rz, ty); D.writing = WR.st === 'wait'; D.write = WR.st === 'done' ? WR.rep : null; return D; }
+    function keepReport(D) {
+      // 存到「我的報告」的版本不放「整理中」，還沒寫好就先存規則文字，寫好再覆蓋
+      var K = D.writing ? Object.assign({}, D, { writing: false }) : D;
+      return saveReport({ id: D.id, at: D.date, title: ty.name + '・' + d.name, html: reportDoc(K, true) });
+    }
+    function snapReady(on) { var b = $('snapBtn'); if (b) { b.disabled = !on; b.textContent = on ? '存成圖片' : '整理中…'; } }
+    function patchWrite() {
+      if (!unlocked || !$('wSum')) return;
+      var D = writeD(), P = writeParts(D);
+      $('wSum').innerHTML = P.sum; $('wTodo').innerHTML = P.todo; $('wQs').innerHTML = P.qs; $('wFoot').innerHTML = P.foot;
+      $('wDiary').innerHTML = P.diary; $('wDiary').hidden = !P.diary;
+      keepReport(D); snapReady(true);
+    }
     function renderPro() {
-      var D = reportData(Rz, ty), html = reportDoc(D, unlocked);
+      var D = writeD(), html = reportDoc(D, unlocked);
       $('pro').innerHTML = (unlocked ? '<div class="rdoc-tools"><span id="saveMsg"></span><button class="rbtn main" type="button" id="snapBtn">存成圖片</button></div>' :
         '<div class="pro-intro"><h3>進階報告</h3><p>依你今天照顧' + esc(d.name) + '的方式，整理成一份可以保存的評估報告。</p></div>') + html;
       if (unlocked) {
-        var ok = saveReport({ id: D.id, at: D.date, title: ty.name + '・' + d.name, html: html }), m = $('saveMsg');
+        var ok = keepReport(D), m = $('saveMsg');
         m.textContent = ok ? '✓ 已存到這台裝置的「我的報告」，回首頁就看得到' : '這台裝置沒辦法自動保存，請用「存成圖片」留下來'; m.className = ok ? 'ok' : 'warn';
         $('snapBtn').addEventListener('click', function () { snapReport($('snapBtn')); });
+        snapReady(!D.writing);
       }
       var ub = $('unlockBtn');
       if (ub) ub.addEventListener('click', function () {
         ub.disabled = true; ub.textContent = '處理中…'; sfx('click');
+        if (WR.st === 'idle') { WR.st = 'wait'; fetchWrite(reportData(Rz, ty)).then(function (w) { WR.st = w ? 'done' : 'fail'; WR.rep = w; patchWrite(); }); }
         setTimeout(function () { unlocked = true; renderPro(); renderRegion(); sfx('pop'); var t = $('pro'); if (t) t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }, 700);
       });
     }
