@@ -1,0 +1,49 @@
+<script>
+// 手機版巡覽：每個主要畫面截一張圖（node tools/cdp.mjs URL shots 390 844 1 9351）
+window.__errs = [];
+window.addEventListener('error', function (e) { __errs.push(String(e.message) + ' @' + e.lineno); });
+(async function () {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const shot = async n => { document.title = 'SHOT:' + n; for (let i = 0; i < 200 && document.title !== 'ACK:' + n; i++) await sleep(40); };
+  const G = () => window.__G;
+  const Q = new URLSearchParams(location.search), TAG = Q.get('tag') || 'p';
+  const drain = async () => { for (let k = 0; k < 12 && (G().DLG() || G().busy()); k++) { const b = document.querySelector('#dlg .opt'); if (b) b.click(); else if (G().DLG()) G().closeDlg(); await sleep(400); } };
+  const S_ = async n => shot(TAG + '-' + n);
+  const over = () => { const W = innerWidth, H = innerHeight, bad = []; document.querySelectorAll('.stage *:not(canvas), .touch *, .result *').forEach(e => { if (e.closest('[hidden]') || !e.offsetParent) return; const r = e.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) bad.push((e.id || e.className || e.tagName) + ':' + Math.round(r.left) + '-' + Math.round(r.right)); }); return bad.slice(0, 6).join(' '); };
+  const note = t => __errs.push(t + ' | docH=' + document.documentElement.scrollHeight + ' vh=' + innerHeight + ' stageH=' + document.getElementById('stage').offsetHeight + ' over=[' + over() + ']');
+  try {
+    __errs.push('coarse=' + matchMedia('(pointer: coarse)').matches + ' W=' + innerWidth + ' H=' + innerHeight);
+    for (let i = 0; i < 60 && !document.getElementById('startBtn'); i++) await sleep(250);
+    await sleep(900); await S_('00-title'); note('title');
+    document.getElementById('startBtn').click(); await sleep(500); await S_('01-q1'); note('q1');
+    const qs = [1, 1, 1, 0, 0];
+    for (let i = 0; i < qs.length; i++) { document.querySelectorAll('.qopt')[qs[i]].click(); await sleep(350); if (i === 2) { await S_('02-q4'); note('q4'); } }
+    for (let k = 0; k < 20 && !document.getElementById('tutSkip'); k++) await sleep(200);
+    await sleep(300); await S_('03-tutorial'); note('tutorial');
+    document.getElementById('tutGo').click(); await sleep(1500); await S_('03b-coach'); note('coach');
+    G().keys.R = true; await sleep(900); G().keys.R = false; await sleep(1300); await S_('03c-coach2'); note('coach2');
+    for (let k = 0; k < 5 && document.querySelector('.coach .cskip'); k++) { document.querySelector('.coach .cskip').click(); await sleep(600); }
+    await sleep(800); await S_('04-street-pre'); note('street-pre');
+    G().go('shelter', 120); await sleep(1300); await S_('05-shelter'); note('shelter');
+    G().dogCard && G().dogCard(G().DOGS[0]); await sleep(600); await S_('06-dogcard'); note('dogcard'); G().closeDlg(); await sleep(300);
+    G().adopt(G().DOGS[0]); await sleep(700); await S_('07-adopt'); note('adopt'); await drain();
+    document.querySelectorAll('.cutin').forEach(e => e.hidden = true);
+    await sleep(2500); await drain();
+    await S_('08-pre-after-adopt'); note('pre-after-adopt');
+    G().startLiving(); await sleep(2500); await S_('09-live-start'); note('live-start'); await drain();
+    const S = G().S(); S.min = 7 * 60 + 30; G().hud(true); await sleep(700); await S_('10-home'); note('home');
+    G().interact && G().walkTo(G().doorX ? 100 : 100); await sleep(1500);
+    await S_('11-home-door'); note('home-door');
+    G().runEvent(G().EVENTS[0]); await sleep(1500); await S_('12-event'); note('event'); await drain(); await sleep(800); await drain();
+    G().goWork(); await sleep(2600); await S_('13-away'); note('away');
+    G().endAway(); await sleep(1500); await S_('14-back'); note('back'); await drain();
+    S.min = 22 * 60; G().finish('sleep'); await sleep(3500); await S_('15-recap'); note('recap');
+    for (let k = 0; k < 6; k++) { const b = document.querySelector('#recap button, .screen button, #dlg .opt'); if (!b) break; b.click(); await sleep(1200); }
+    await sleep(1500); await S_('16-result'); note('result');
+    __errs.push('rhead ' + ['.rhead > div', '.rhead .seen', '.rhead .art'].map(q => { const e = document.querySelector(q); if (!e) return q + ':none'; const r = e.getBoundingClientRect(); return q + ':' + Math.round(r.top) + '-' + Math.round(r.bottom); }).join(' '));
+    await shot('FULL-' + TAG + '-17-result-full');
+  } catch (e) { __errs.push('HARNESS ' + e.message + ' ' + (e.stack||'').split('\n')[1]); }
+  const out = document.createElement('pre'); out.id = 'errs'; out.textContent = 'ERRS: ' + JSON.stringify(__errs); out.style.display = 'none'; document.body.appendChild(out);
+  document.title = 'DONE';
+})();
+</script>

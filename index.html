@@ -587,6 +587,36 @@ img { max-width: 100%; }
   .rlog { grid-template-columns: 1fr; }
   .rdoc-foot { padding: 12px 16px 14px; }
 }
+/* phones (body classes set by resize()) */
+.awaybar { width: max-content; max-width: calc(100% - 16px); }
+.screen { overflow-y: auto; overscroll-behavior: contain; }
+body.m-tall, body.m-flat { padding-block: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-bottom, 0px)); }
+body.m-tall .stage canvas { position: absolute; left: 0; }
+body.m-tall .awaybar { top: calc(var(--cvt, 132px) + 10px); }
+body.m-flat .touch { position: fixed; z-index: 4; margin: 0; padding: 0; pointer-events: none;
+  left: calc(max(16px, env(safe-area-inset-left, 0px)) + 16px); right: calc(max(16px, env(safe-area-inset-right, 0px)) + 16px);
+  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 20px); }
+body.m-flat .touch .grp { pointer-events: auto; }
+body.m-flat .tbtn { width: 56px; height: 56px; }
+body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]), #settings:not([hidden]), #veil.on) .touch { visibility: hidden; }
+@media (max-width: 760px) {
+  .tut-card { padding: 18px 16px 12px; }
+  .tut-card h2 { font-size: 25px; }
+  .tut-steps { gap: 10px; flex-wrap: nowrap; }
+  .tut-steps > div { min-width: 0; flex: 1 1 0; padding: 14px 10px 10px; }
+  .tut-steps b { font-size: 18px; }
+}
+@media (max-height: 500px) {
+  .tut-card { padding: 12px 22px 8px; gap: 6px; }
+  .tut-card h2 { font-size: 22px; }
+  .tut-steps > div { padding: 10px 16px 8px; gap: 6px; }
+  .tut-steps b { font-size: 18px; }
+  .tut-card .big { margin-top: 2px; padding-block: 4px; font-size: 21px; }
+}
+@media (max-width: 400px) {
+  .coach .ctxt b { font-size: 17px; }
+  .coach .cskip { font-size: 12px; padding: 4px 2px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 </style>
 </head>
@@ -1783,13 +1813,35 @@ img { max-width: 100%; }
   var PSPEED = 230;
   var TOOLS = [['hand', '手'], ['food', '飼料'], ['leash', '牽繩'], ['ball', '球'], ['sponge', '清潔'], ['med', '藥膏']];
 
+  var LAY = { sig: '', t: 0 };
   function resize() {
-    var w = stage.clientWidth, vh = window.innerHeight;
-    var h = w < 700 ? Math.min(vh * 0.62, w * 1.25, 560) : Math.min(w * 9 / 16, vh - 84);
-    h = Math.max(380, Math.round(h));
+    var vw = window.innerWidth, vh = window.innerHeight, bd = document.body, tc = $('touch'), ht = $('hudTL'), hb = $('hotbar');
+    /* phones: portrait gives the HUD and the tool bar their own bands so they never cover the picture, and the touch buttons sit at the bottom;
+       landscape fills the screen height and lays the touch buttons over the picture's lower corners */
+    var phone = coarse && Math.min(vw, vh) <= 600, tall = phone && vh > vw * 1.15, flat = phone && !tall;
+    var sig = [vw, vh, stage.clientWidth, tall, flat, tc.hidden, ht.hidden, $('hDog').hidden, hb.hidden].join();
+    if (sig === LAY.sig) return;
+    LAY.sig = sig;
+    bd.classList.toggle('m-tall', tall); bd.classList.toggle('m-flat', flat);
+    var w = stage.clientWidth, h, ch, top = 0;
+    if (phone) {
+      var cs = getComputedStyle(bd), avail = vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 14;
+      if (tall) {
+        if (!tc.hidden) avail -= tc.offsetHeight + 12;
+        var T = ht.hidden ? 0 : ht.offsetTop + ht.offsetHeight + 8, B = hb.hidden ? 0 : hb.offsetHeight + 18;
+        ch = T || B ? Math.min(avail - T - B, w * H / 400) : avail;
+        ch = Math.max(240, Math.round(ch)); top = T; h = T + ch + B;
+        tc.style.marginTop = (12 + Math.max(0, Math.floor(avail - h))) + 'px';
+      } else { h = ch = Math.max(240, Math.round(avail)); tc.style.marginTop = ''; }
+    } else {
+      h = w < 700 ? Math.min(vh * 0.62, w * 1.25, 560) : Math.min(w * 9 / 16, vh - 84);
+      h = ch = Math.max(380, Math.round(h)); tc.style.marginTop = '';
+    }
     stage.style.height = h + 'px';
+    stage.style.setProperty('--cvt', top + 'px');
+    cv.style.top = tall ? top + 'px' : ''; cv.style.height = tall ? ch + 'px' : '';
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(ch * dpr);
     scale = cv.height / H; VW = cv.width / scale;
   }
   function pSay(t, s) { P.say = t; P.sayT = s || 2.6; }
@@ -3020,7 +3072,7 @@ img { max-width: 100%; }
   function loop(ts) {
     requestAnimationFrame(loop);
     var dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016); last = ts;
-    try { update(dt); render(); } catch (e) { if (!loop.err) { loop.err = 1; if (window.console) console.error(e); } }
+    try { if ((LAY.t -= dt) <= 0) { LAY.t = 0.3; if (!stage.hidden) resize(); } update(dt); render(); } catch (e) { if (!loop.err) { loop.err = 1; if (window.console) console.error(e); } }
   }
 
   /* ---------- HUD ---------- */
