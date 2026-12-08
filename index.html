@@ -1901,6 +1901,7 @@ img { max-width: 100%; }
       if (key === 'home' && phase === 'live' && DG.where === 'player') { DG.where = 'home'; DG.leash = false; DG.brainT = 1; }
       if (key === 'home' && DG.where === 'home' && (DG.x < SC.x0 || DG.x > SC.x1)) DG.x = SC.L.dogbed;
     }
+    if (BALL && DG) { DG.locked = false; DG.tx = null; DG.cb = null; DG.moving = false; }
     BALL = null;
     if (key === 'shelter' || key === 'food' || key === 'supply' || key === 'vet') { if (!S.visited[key]) { S.visited[key] = 1; if (key !== 'shelter' && phase === 'pre') S.ta.shopsVisited += 1; } }
     camX = targetCam(); hud(true);
@@ -2170,7 +2171,7 @@ img { max-width: 100%; }
     } else { var hd = dogHead(); b.x = hd.x + DG.dir * 6; b.y = hd.y + 10; }
   }
   function pickBall() {
-    if (!BALL) return;
+    if (!BALL) { DG.locked = false; return; }
     if (Math.abs(BALL.x - DG.x) > 30) { dogGo(BALL.x, true, pickBall); return; }
     BALL.state = 'carried'; dogGo(P.x + (DG.x > P.x ? 46 : -46), true, fetchDone);
   }

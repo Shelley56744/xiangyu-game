@@ -1,0 +1,50 @@
+<script>
+window.__errs = [];
+window.addEventListener('error', function (e) { __errs.push(String(e.message) + ' @' + e.lineno); });
+(async function () {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const shot = async n => { document.title = 'SHOT:' + n; for (let i = 0; i < 200 && document.title !== 'ACK:' + n; i++) await sleep(40); };
+  const G = () => window.__G;
+  const drain = async () => { for (let k = 0; k < 12 && (G().DLG() || G().busy()); k++) { const b = document.querySelector('#dlg .opt'); if (b) b.click(); else if (G().DLG()) G().closeDlg(); await sleep(400); } };
+  const st = tag => { const D = G().DG(); __errs.push(tag + ' scene=' + G().SC().key + ' P.x=' + Math.round(G().P.x) + ' D.x=' + Math.round(D.x) + ' locked=' + D.locked + ' where=' + D.where + ' ball=' + !!G().BALL()); };
+  try {
+    for (let i = 0; i < 60 && !document.getElementById('startBtn'); i++) await sleep(250);
+    await sleep(500);
+    document.getElementById('startBtn').click(); await sleep(300);
+    for (const p of [1, 1, 1, 0, 0]) { document.querySelectorAll('.qopt')[p].click(); await sleep(200); }
+    for (let k = 0; k < 20 && !document.getElementById('tutSkip'); k++) await sleep(200);
+    document.getElementById('tutSkip').click(); await sleep(300);
+    G().go('shelter', 120); await sleep(900);
+    G().adopt(G().DOGS[1]); await sleep(400); await drain();
+    document.querySelectorAll('.cutin').forEach(e => e.hidden = true);
+    await sleep(2500); await drain();
+    G().startLiving(); await sleep(2500); await drain();
+    const S = G().S(), D = G().DG();
+    S.min = 7 * 60 + 30; G().hud(true);
+    D.x = G().P.x + 60; D.tx = null; D.busyT = 0; D.task = null;
+    G().P.dir = -1; G().throwBall(); await sleep(450);
+    st('afterThrow');
+    // same as the door dialog's "帶牠散步"
+    D.where = 'player'; D.leash = true; D.busyT = 0; D.task = null; G().go('street', G().doorX('home'));
+    await sleep(1500); await drain();
+    st('onStreet');
+    G().walkTo(G().P.x - 500); await sleep(3500);
+    st('afterWalk');
+    await shot('70-street-dog');
+    // 2) throw in the park, walk into the vet before the dog is back, come out again
+    G().load('street', 1200); await sleep(600); G().P.dir = 1; D.x = 1180; D.tx = null; D.busyT = 0;
+    G().throwBall(); await sleep(450); st('parkThrow');
+    G().go('vet', 100); await sleep(1400); await drain();
+    G().go('street', G().doorX('vet')); await sleep(1400); await drain(); st('backFromVet');
+    G().walkTo(560); await sleep(3500); st('walkedToSitter');
+    await shot('71-street-sitter');
+    // 3) throw at home, then go out alone; the dog should be free when you come back
+    G().go('home', 100); await sleep(1400); await drain();
+    D.x = G().P.x + 60; D.tx = null; D.busyT = 0; D.task = null; G().P.dir = 1; G().throwBall(); await sleep(450); st('homeThrow');
+    D.where = 'home'; D.leash = false; G().go('street', G().doorX('home')); await sleep(1400); await drain();
+    G().go('home', 100); await sleep(1400); await drain(); const x0 = D.x; await sleep(5000); st('homeAgain moved=' + (Math.abs(D.x - x0) > 1 || D.busyT > 0));
+  } catch (e) { __errs.push('HARNESS ' + e.message + ' ' + (e.stack||'').split('\n')[1]); }
+  const out = document.createElement('pre'); out.id = 'errs'; out.textContent = 'ERRS: ' + JSON.stringify(__errs); out.style.display = 'none'; document.body.appendChild(out);
+  document.title = 'DONE';
+})();
+</script>
