@@ -41,10 +41,10 @@ const TRIES = [
   { schema: false, think: false }
 ];
 
-// 模型清單：第一個忙線（503）、額度用完（429）或不存在（404）時換下一個
+// 模型清單：寫在前面的先問
 const models = env => String(env.MODEL || 'gemini-3.5-flash-lite').split(',').map(x => x.trim()).filter(Boolean);
 
-async function askGemini(env, input, t, model) {
+async function askGemini(env, input, t, model, signal) {
   const cfg = { responseMimeType: 'application/json' };
   if (t.schema) cfg.responseJsonSchema = SCHEMA;
   if (t.think) cfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
@@ -56,10 +56,17 @@ async function askGemini(env, input, t, model) {
   const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error('gemini ' + r.status + ': ' + String((data.error && data.error.message) || '').slice(0, 300));
+  if (!r.ok) {
+    // 額度用完時，details 會寫是哪一種額度（每分鐘或每天）、上限多少、多久後可以再試
+    const d = (data.error && Array.isArray(data.error.details)) ? data.error.details : [];
+    const q = d.flatMap(x => x.violations || []).map(x => (x.quotaId || '?') + '=' + (x.quotaValue || '?')).join(', ');
+    const wait = (d.find(x => x.retryDelay) || {}).retryDelay;
+    throw new Error('gemini ' + r.status + ': ' + (q ? '[' + q + (wait ? '; retry ' + wait : '') + '] ' : '') + String((data.error && data.error.message) || '').slice(0, 300));
+  }
   const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
   const text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();
   return JSON.parse(text.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, ''));
@@ -77,27 +84,61 @@ function clean(o) {
   return out;
 }
 
-async function write(env, input) {
-  const errs = [], t0 = Date.now();
-  // 全部模型都忙線時，等一下再輪一次；遊戲最多等 16 秒，所以超過時間就不再試
-  for (let round = 0; round < 2; round++) {
-    if (round) { if (Date.now() - t0 > 6000) break; await new Promise(r => setTimeout(r, 1200)); }
-    for (const model of models(env)) {
-      if (Date.now() - t0 > 11000) break;
-      for (let i = 0; i < TRIES.length; i++) {
-        try { return { report: clean(await askGemini(env, input, TRIES[i], model)), via: i, model, skipped: errs }; }
-        catch (e) {
-          const m = String((e && e.message) || e);
-          if (/^gemini (404|429|500|503)/.test(m)) { errs.push(model + ' → ' + m.slice(0, 80)); break; } // 換下一個模型
-          const retry = /^gemini 400/.test(m) || e instanceof SyntaxError || m === 'incomplete';
-          if (!retry) throw e;
-          errs.push(model + ' #' + i + ' → ' + m.slice(0, 80));
-        }
-      }
+// 問一個模型：依序試三種參數寫法，400（參數不認得）或格式不對就換下一種；其他錯誤交給 write 換模型
+async function tryModel(env, input, model, signal) {
+  let last;
+  for (let i = 0; i < TRIES.length; i++) {
+    try { return { report: clean(await askGemini(env, input, TRIES[i], model, signal)), via: i, model }; }
+    catch (e) {
+      last = e;
+      const m = String((e && e.message) || e);
+      if (!(/^gemini 400/.test(m) || e instanceof SyntaxError || m === 'incomplete')) throw e;
     }
-    if (!errs.some(x => / → gemini (429|500|503)/.test(x))) break; // 不是忙線就不用再輪
   }
-  throw new Error(errs.join(' | '));
+  throw last;
+}
+
+// 錯誤訊息只留重點；額度用完（429）時留下是哪一種額度、上限多少、多久後可以再試
+function brief(e) {
+  const m = String((e && e.message) || e);
+  const q = m.match(/^gemini \d+: \[[^\]]*\]/);
+  return q ? q[0] : m.slice(0, 80);
+}
+
+// 遊戲最多等 24 秒，所以這裡 21 秒內一定回覆。
+// Gemini 有時會卡住很久才回錯誤，所以不能一個一個等：
+// 先問第一個模型；失敗就馬上換下一個，2.5 秒還沒寫好也先同時問下一個。誰先寫好就用誰，其他的取消。
+// 全部都失敗時，隔 1.2 秒再輪一次。
+const BUDGET = 21000, HEDGE = 2500;
+function write(env, input, list) {
+  const queue = list.concat(list), errs = [], ctrls = [], t0 = Date.now();
+  let next = 0, running = 0, done = false, hedge, stop;
+  return new Promise((resolve, reject) => {
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true; clearInterval(hedge); clearTimeout(stop); ctrls.forEach(c => c.abort()); fn(v);
+    };
+    const fail = () => finish(reject, new Error(errs.join(' | ') || 'no-model'));
+    const launch = () => {
+      if (done || next >= queue.length || Date.now() - t0 > BUDGET - 5000) return false;
+      const model = queue[next++], ac = new AbortController();
+      ctrls.push(ac); running++;
+      tryModel(env, input, model, ac.signal).then(
+        out => finish(resolve, Object.assign(out, { ms: Date.now() - t0, skipped: errs })),
+        e => {
+          running--;
+          if (done) return;
+          errs.push(model + ' → ' + brief(e) + ' @' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
+          const again = () => { if (!launch() && running === 0) fail(); };
+          if (next >= list.length) setTimeout(again, 1200); else again();
+        }
+      );
+      return true;
+    };
+    launch();
+    hedge = setInterval(launch, HEDGE);
+    stop = setTimeout(() => { errs.push('timeout @' + BUDGET / 1000 + 's'); fail(); }, BUDGET);
+  });
 }
 
 export default {
@@ -131,9 +172,12 @@ export default {
     try { input = JSON.parse(raw); } catch (e) { return json({ ok: false, error: 'bad-json' }, 400); }
     if (!input || !input.dog || !input.dog.name) return json({ ok: false, error: 'missing-dog' }, 400);
 
+    // 測試用：網址加 ?model=名稱 只問清單裡的那一個模型
+    const only = new URL(req.url).searchParams.get('model');
+    const list = only && models(env).includes(only) ? [only] : models(env);
     try {
-      const out = await write(env, input);
-      return json({ ok: true, model: out.model, via: out.via, skipped: out.skipped, report: out.report });
+      const out = await write(env, input, list);
+      return json({ ok: true, model: out.model, via: out.via, ms: out.ms, skipped: out.skipped, report: out.report });
     } catch (e) {
       return json({ ok: false, error: String((e && e.message) || e).slice(0, 300) }, 502);
     }

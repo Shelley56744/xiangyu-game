@@ -7,6 +7,7 @@ compatibility_date = "2025-09-01"
 
 [vars]
 # 想換模型就改這裡，再部署一次。可以寫好幾個，用逗號隔開：第一個忙線或額度用完時，會自動換下一個
+# gemini-3.5-flash 免費版一天只有 20 次，放最後當備援
 MODEL = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash"
 # 只有這些網址的網頁可以呼叫這個 Worker
 ALLOWED_ORIGINS = "https://shelley56744.github.io,http://127.0.0.1:8766,http://localhost:8000,http://127.0.0.1:8000"

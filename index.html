@@ -3695,7 +3695,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
       if (!window.fetch || !WRITE_URL) { res(null); return; }
       var ctl = window.AbortController ? new AbortController() : null, done = false;
       var fin = function (v) { if (done) return; done = true; clearTimeout(t); res(v); };
-      var t = setTimeout(function () { if (ctl) ctl.abort(); fin(null); }, 16000);
+      var t = setTimeout(function () { if (ctl) ctl.abort(); fin(null); }, 24000);
       fetch(WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(writeInput(D)), signal: ctl ? ctl.signal : undefined })
         .then(function (r) { return r.json(); })
         .then(function (j) { var w = j && j.ok && j.report; fin(w && w.summary && w.diary && w.todo && w.todo.length && w.questions && w.questions.length ? w : null); })

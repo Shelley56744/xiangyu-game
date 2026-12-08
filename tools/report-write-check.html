@@ -10,7 +10,7 @@ window.addEventListener('error', function (e) { __errs.push(String(e.message) + 
   const drain = async () => { for (let k = 0; k < 12 && (G().DLG() || G().busy()); k++) { const b = document.querySelector('#dlg .opt'); if (b) b.click(); else if (G().DLG()) G().closeDlg(); await sleep(400); } };
   const txt = q => { const e = document.querySelector(q); return e ? (e.hidden ? '[hidden]' : e.textContent.trim().slice(0, 70)) : '[none]'; };
   try {
-    for (let i = 0; i < 60 && !document.getElementById('startBtn'); i++) await sleep(250);
+    for (let i = 0; i < 160 && !document.getElementById('startBtn'); i++) await sleep(250);
     await sleep(500);
     document.getElementById('startBtn').click(); await sleep(300);
     for (const p of [1, 1, 1, 0, 0]) { document.querySelectorAll('.qopt')[p].click(); await sleep(200); }
