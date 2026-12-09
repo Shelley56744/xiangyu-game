@@ -1,0 +1,85 @@
+<script>
+// 動作檢查：在街上錄連續畫面（主角走、狗跟、轉身、路人巡邏），拼成一張格狀圖，並記下每格的位置數字
+// ?dog=0..7 選狗（0 阿福、2 黑糖有走路圖，其他是單張圖）
+window.__errs = [];
+window.addEventListener('error', function (e) { __errs.push(String(e.message) + ' @' + e.lineno); });
+(async function () {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const shot = async n => { document.title = 'SHOT:' + n; for (let i = 0; i < 300 && document.title !== 'ACK:' + n; i++) await sleep(40); };
+  const G = () => window.__G;
+  const Q = new URLSearchParams(location.search), DOG = +(Q.get('dog') || 0), TAG = Q.get('tag') || 'mo';
+  const drain = async () => { for (let k = 0; k < 12 && (G().DLG() || G().busy()); k++) { const b = document.querySelector('#dlg .opt'); if (b) b.click(); else if (G().DLG()) G().closeDlg(); await sleep(400); } };
+  const cv = document.getElementById('cv');
+  const frames = [], data = [];
+  // 每 dt 毫秒存一格：以 world x 為中心、寬 wW 個 world 單位的區塊
+  async function record(label, ms, dt, centerFn, wW, full) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      const s = cv.width / G().VW(), cx = (centerFn() - G().camX()) * s, w = wW * s, h = cv.height * 0.5;
+      const hh = full ? h * 0.45 : h, dv = full ? 1 : 2, f = document.createElement('canvas'); f.width = Math.round(w / dv); f.height = Math.round(hh / dv);
+      f.getContext('2d').drawImage(cv, cx - w / 2, cv.height - hh - cv.height * 0.08, w, hh, 0, 0, f.width, f.height);
+      const D = G().DG(), P = G().P, U = (G().SC().npcs || []).find(n => n.patrol && n.look === 'walker');
+      frames.push({ label, f, t: Math.round(performance.now() - t0) });
+      data.push(label + ' t=' + Math.round(performance.now() - t0) + ' P=' + Math.round(P.x) + (P.moving ? 'm' : '') + ' D=' + (D ? Math.round(D.x) + (D.moving ? (D.run ? 'R' : 'w') : '') + ' ' + D.state + ' dir' + D.dir : '-') + (U ? ' U=' + Math.round(U.x) + (U.moving ? 'm' : '') : ''));
+      await sleep(dt);
+    }
+  }
+  try {
+    for (let i = 0; i < 160 && !document.getElementById('startBtn'); i++) await sleep(250);
+    await sleep(500);
+    document.getElementById('startBtn').click(); await sleep(300);
+    for (const p of [1, 1, 1, 0, 0]) { document.querySelectorAll('.qopt')[p].click(); await sleep(200); }
+    for (let k = 0; k < 20 && !document.getElementById('tutSkip'); k++) await sleep(200);
+    document.getElementById('tutSkip').click(); await sleep(300);
+    for (let k = 0; k < 5 && document.querySelector('.coach .cskip'); k++) { document.querySelector('.coach .cskip').click(); await sleep(400); }
+    G().go('shelter', 120); await sleep(900);
+    G().adopt(G().DOGS[DOG]); await sleep(400); await drain();
+    document.querySelectorAll('.cutin').forEach(e => e.hidden = true);
+    await sleep(2500); await drain();
+    G().startLiving(); await sleep(2500); await drain();
+    { const D = G().DG(); D.where = 'player'; D.leash = true; D.busyT = 0; D.task = null; D.think = null; }
+    G().go('street', 200); await sleep(1500); await drain();
+    G().DG().x = G().P.x - 58;
+    document.querySelectorAll('.cutin, .coach').forEach(e => e.hidden = true);
+    const P = G().P;
+    // A：往右走，狗跟在後面
+    G().keys.R = true;
+    await record('A-walk', 2600, 60, () => P.x - 40, 560);
+    G().keys.R = false;
+    await record('B-stop', 900, 60, () => P.x - 40, 560);
+    // C：轉身往左走
+    G().keys.L = true;
+    await record('C-turn', 1500, 60, () => P.x, 560);
+    G().keys.L = false;
+    await record('D-stop', 700, 60, () => P.x, 560);
+    // E：路人（遛狗阿伯）巡邏；主角站遠一點
+    P.x = 950; P.tx = null; await sleep(600);
+    { const U = G().SC().npcs.find(n => n.patrol && n.look === 'walker'); for (let i = 0; i < 80 && U && !U.going; i++) await sleep(100); }
+    await record('E-npc', 3200, 90, () => { const U = G().SC().npcs.find(n => n.patrol && n.look === 'walker'); return U ? U.x : 1200; }, 260);
+    // F：近看狗的腳（往右走一小段）
+    P.x = 500; P.tx = null; G().DG().x = 440; G().DG().v = 0; await sleep(800);
+    G().keys.R = true; await sleep(500);
+    await record('F-legs', 1000, 50, () => G().DG().x, 180, true);
+    G().keys.R = false;
+    const legs = frames.filter(x => x.label === 'F-legs'); frames.splice(frames.indexOf(legs[0]));
+    // 拼成格狀圖
+    const cols = 8, fw = frames[0].f.width, fh = frames[0].f.height, rows = Math.ceil(frames.length / cols);
+    const big = document.createElement('canvas'); big.width = cols * (fw + 4); big.height = rows * (fh + 20);
+    const b = big.getContext('2d'); b.fillStyle = '#fff'; b.fillRect(0, 0, big.width, big.height); b.font = '12px sans-serif'; b.fillStyle = '#000';
+    frames.forEach((x, i) => { const cx = (i % cols) * (fw + 4), cy = Math.floor(i / cols) * (fh + 20); b.drawImage(x.f, cx, cy + 16); b.fillText(i + ' ' + x.label + ' ' + x.t, cx + 2, cy + 12); });
+    document.body.innerHTML = ''; document.body.style.cssText = 'margin:0;background:#fff;overflow:visible;height:auto';
+    document.documentElement.style.cssText = 'overflow:visible;height:auto';
+    big.style.cssText = 'display:block;width:' + big.width + 'px'; document.body.appendChild(big);
+    await sleep(300);
+    await shot('FULL-' + TAG + '-grid');
+    { const lw = legs[0].f.width, lh = legs[0].f.height, c2 = document.createElement('canvas'); c2.width = 5 * (lw + 4); c2.height = Math.ceil(legs.length / 5) * (lh + 18);
+      const g = c2.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c2.width, c2.height); g.font = '12px sans-serif'; g.fillStyle = '#000';
+      legs.forEach((x, i) => { const cx = (i % 5) * (lw + 4), cy = Math.floor(i / 5) * (lh + 18); g.drawImage(x.f, cx, cy + 16); g.fillText(i + ' ' + x.t, cx + 2, cy + 12); });
+      document.body.innerHTML = ''; c2.style.cssText = 'display:block;width:' + c2.width + 'px'; document.body.appendChild(c2); await sleep(300);
+      await shot('FULL-' + TAG + '-legs'); }
+  } catch (e) { __errs.push('HARNESS ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
+  __errs.push.apply(__errs, data);
+  const out = document.createElement('pre'); out.id = 'errs'; out.textContent = 'ERRS: ' + JSON.stringify(__errs); out.style.display = 'none'; document.body.appendChild(out);
+  document.title = 'DONE';
+})();
+</script>

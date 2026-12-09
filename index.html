@@ -1384,6 +1384,18 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     [0.8, 0.9].forEach(function (f) { var tx = q[0] + (q[2] - q[0]) * f + ox; c.beginPath(); c.moveTo(tx, q[3] + oy - hh * 0.5); c.lineTo(tx, q[3] + oy - 4); c.stroke(); });
     c.restore();
   }
+  /* 只有一張站姿的狗走路時：肚子以上照原圖畫；肚子以下切成細條，後腳和前腳往相反方向擺，越接近腳掌擺越多。
+     八隻狗的圖輪廓相同：肚子底在 y 334，腳掌到 y 396，後腳在 x 165 左邊、前腳在右邊（中間是空的，切開不會有接縫） */
+  var LEGS = { top: 334, bot: 396, split: 165 };
+  function legSwing(c, im, ph, amp) {
+    var s = Math.sin(ph), ox = -207, oy = -392, W = im.width, T = LEGS.top, B = LEGS.bot, X = LEGS.split;
+    c.drawImage(im, 0, 0, W, T, ox, oy, W, T);
+    for (var y = T; y < B; y += 3) {
+      var o = s * amp * (y + 1.5 - T) / (B - T);
+      c.drawImage(im, 0, y, X, 4, ox + o, oy + y, X, 4);
+      c.drawImage(im, X, y, W - X, 4, ox + X - o, oy + y, W - X, 4);
+    }
+  }
   function drawDog(c, x, y, D, o) {
     var key = dogArtKey(D.look);
     if (key === 'heitang' && artOk('s_heitang')) return drawHeitang(c, x, y, D, o || {});
@@ -1392,7 +1404,8 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     if (key === 'afu' && artOk('s_afu')) { var ar = drawAfu(c, x, y, D, o); if (ar) return ar; }
     var im = ART['d_' + key], k = 0.198 * (D.scale || 1) * (o.sz || 1), dir = o.dir || 1, st = o.state || 'idle', t = o.t || 0;
     var lying = st === 'sleep' || st === 'lie' || st === 'chew' || st === 'sad';
-    var mv = o.moving ? 1 : 0, ph = o.walk || 0, bob = mv ? Math.abs(Math.sin(ph)) * 3 : 0, rot = mv ? Math.sin(ph) * 0.05 : 0, jx = 0, pv = 207;
+    var mv = o.moving ? 1 : 0, ph = o.walk || 0, bob = mv ? Math.abs(Math.sin(ph)) * 2 : 0, rot = mv ? Math.sin(ph) * 0.015 : 0, jx = 0, pv = 207;
+    var amp = 14 + Math.min(o.speed || 140, 320) / 20;
     if (!mv) {
       if (st === 'sit' || st === 'beg' || st === 'whine') { rot = -0.2; pv = 80; }
       else if (st === 'scratch') { rot = -0.2 + Math.sin(t * 45) * 0.05; pv = 80; }
@@ -1400,7 +1413,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
       else if (st === 'pee') rot = -0.07;
       else if (st === 'chew') rot = Math.sin(t * 16) * 0.04;
       else rot = Math.sin(t * 2) * 0.008;
-      if (o.happy) rot += Math.sin(t * 20) * 0.04;
+      if (o.happy) rot += Math.sin(t * 16) * 0.02;
     }
     if (st === 'tremble') jx = Math.sin(t * 70) * 1.6;
     var drop = lying ? 58 : 0, M0 = c.getTransform(), cp = null;
@@ -1408,6 +1421,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     c.translate(x + jx, y - (o.hop || 0) - bob); c.scale(dir * k, k);
     c.translate(pv - 207, 0); c.rotate(rot); c.translate(207 - pv, 0);
     if (lying) { c.drawImage(im, 0, 0, im.width, 333, -207, -392 + drop, im.width, 333); lieLegs(c, -207, -392 + drop, LIE_D, LIE_FUR[key] || DOG_FUR[key]); }
+    else if (mv) legSwing(c, im, ph, amp);
     else c.drawImage(im, -207, -392);
     if (st === 'sleep') { circ(c, 106, -238 + drop, 13, DOG_FUR[key], 0); c.beginPath(); c.arc(106, -240 + drop, 10, 0.15 * Math.PI, 0.85 * Math.PI); c.lineWidth = 5; c.strokeStyle = '#2B140B'; c.lineCap = 'round'; c.stroke(); }
     if (st === 'whine' || st === 'sad' || st === 'tremble') { seg(c, 92, -262 + drop, 118, -256 + drop, 5, '#2B140B'); }
@@ -1535,9 +1549,10 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
   drawPerson = function (c, x, y, L, o) {
     o = o || {};
     if (L.sheet && artOk(L.sheet)) {
-      var tt = (o.t || 0) + (o.ph || 0), br = o.moving ? 0 : Math.sin(tt * 2.4) * 0.014, rot = o.moving ? 0 : Math.sin(tt * 1.3) * 0.012;
+      // 站著時只有輕微呼吸（上下伸縮），不再整個人左右搖晃
+      var tt = (o.t || 0) + (o.ph || 0), br = o.moving ? 0 : Math.sin(tt * 2.4) * 0.01;
       var bob = o.moving ? Math.abs(Math.sin((o.walk || 0))) * 2.5 : 0;
-      c.save(); c.translate(x, y - bob); c.rotate(rot); c.scale(1 - br * 0.5, 1 + br);
+      c.save(); c.translate(x, y - bob); c.scale(1 - br * 0.5, 1 + br);
       drawSheet(c, L.sheet, o.frame || 0, 0, 0, o.dir || 1, L.small ? 100 : 124);
       c.restore(); return;
     }
@@ -1631,7 +1646,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
   var AFU_HEAD = [[0.8, 0.38], [0.8, 0.38], [0.8, 0.74], [0.74, 0.3]], AFU_NECK = [[0.64, 0.46], [0.64, 0.46], [0.66, 0.56], [0.62, 0.44]];
   function drawAfu(c, x, y, D, o) {
     var st = o.state || 'idle', mv = o.moving, f;
-    if (mv) f = Math.floor((o.walk || 0) / Math.PI) % 2;
+    if (mv) return null; // 走路圖的兩格幾乎一樣，看起來像在滑；改用站姿圖加上擺腳
     else if (st === 'sniff' || st === 'eat' || st === 'vomit') f = 2;
     else if (st === 'sit' || st === 'beg') f = 3;
     else return null;
@@ -1957,7 +1972,7 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     SC = build(key);
     P.x = clamp(x === undefined ? SC.x0 + 60 : x, SC.x0, SC.x1); P.tx = null; P.then = null; P.sitting = false;
     if (DG) {
-      if (DG.where === 'player') { DG.x = clamp(P.x - P.dir * 60, SC.x0, SC.x1); DG.tx = null; DG.busyT = 0; DG.state = 'idle'; }
+      if (DG.where === 'player') { DG.x = clamp(P.x - P.dir * 60, SC.x0, SC.x1); DG.tx = null; DG.v = 0; DG.side = 0; DG.busyT = 0; DG.state = 'idle'; }
       if (key === 'home' && phase === 'live' && DG.where === 'player') { DG.where = 'home'; DG.leash = false; DG.brainT = 1; }
       if (key === 'home' && DG.where === 'home' && (DG.x < SC.x0 || DG.x > SC.x1)) DG.x = SC.L.dogbed;
     }
@@ -2105,22 +2120,33 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
   /* ---------- dog entity ---------- */
   function newDog(d, x) { return { d: d, x: x, dir: -1, walk: 0, moving: false, tx: null, cb: null, run: false, state: 'idle', busyT: 0, task: null, brainT: 0.5, think: null, say: '', sayT: 0, happyT: 0, hop: 0, vy: 0, perch: 0, where: 'player', leash: true, hidden: false, locked: false, head: null }; }
   function dogGo(x, run, cb) { DG.perch = 0; DG.tx = clamp(x, SC.x0 + 10, SC.x1 - 10); DG.run = !!run; DG.cb = cb || null; }
-  function dogAnim(state, sec, x) { if (!DG || !dogVisible()) return; if (x !== null && x !== undefined) DG.x = x; DG.tx = null; DG.state = state; DG.busyT = sec; DG.task = 'anim'; }
+  function dogAnim(state, sec, x) { if (!DG || !dogVisible()) return; if (x !== null && x !== undefined) DG.x = x; DG.tx = null; DG.v = 0; DG.state = state; DG.busyT = sec; DG.task = 'anim'; }
+  /* 狗的移動：速度慢慢加上去、快到時慢下來（不會瞬間起步或煞停）；腳步頻率跟著速度，跑越快步子越快 */
+  var DOG_ACC = 900;
+  function approach(a, b, d) { return a < b ? Math.min(b, a + d) : Math.max(b, a - d); }
+  function dogStep(D, vx, dt) {
+    D.v = vx; D.x += vx * dt;
+    var sp = Math.abs(vx);
+    D.moving = sp > 16;
+    if (D.moving) { D.dir = vx > 0 ? 1 : -1; D.state = 'idle'; D.walk += dt * TAU * (2.2 + sp / 110); }
+  }
   function updateDog(dt) {
     var D = DG;
     if (D.happyT > 0) D.happyT -= dt;
     if (D.sayT > 0) D.sayT -= dt;
     if (D.hop > 0 || D.vy) { D.vy -= 1100 * dt; D.hop += D.vy * dt; if (D.hop <= 0) { D.hop = 0; D.vy = 0; } }
-    if (D.locked && D.tx === null) D.moving = false;
+    if (D.locked && D.tx === null) { D.moving = false; D.v = 0; }
     if (D.hidden || !dogVisible() || D.locked && D.tx === null) return;
     if (D.tx !== null) {
-      var dx = D.tx - D.x, sp = (D.run ? 280 : 140) * (D.d.senior ? 0.72 : 1);
-      if (Math.abs(dx) <= sp * dt + 1) { D.x = D.tx; D.tx = null; D.moving = false; var cb = D.cb; D.cb = null; if (cb) cb(); }
-      else { D.x += Math.sign(dx) * sp * dt; D.dir = Math.sign(dx); D.moving = true; D.walk += dt * (D.run ? 17 : 11); D.state = 'idle'; }
+      var dx = D.tx - D.x, dist = Math.abs(dx), top = (D.run ? 280 : 140) * (D.d.senior ? 0.72 : 1);
+      var want = Math.sign(dx) * Math.min(top, Math.sqrt(2 * DOG_ACC * dist) + 24);
+      var nv = approach(D.v || 0, want, DOG_ACC * 1.6 * dt);
+      if (dist < 1.5 || (nv * dx > 0 && dist <= Math.abs(nv) * dt)) { D.x = D.tx; D.tx = null; D.v = 0; D.moving = false; var cb = D.cb; D.cb = null; if (cb) cb(); }
+      else dogStep(D, nv, dt);
       return;
     }
     D.moving = false;
-    if (D.busyT > 0) { D.busyT -= dt; if (D.busyT <= 0) finishDogTask(); return; }
+    if (D.busyT > 0) { D.v = 0; D.busyT -= dt; if (D.busyT <= 0) finishDogTask(); return; }
     if (D.locked) return;
     if (D.where === 'player') followPlayer(dt);
     else if (D.where === 'home' && SC.key === 'home') dogBrain(dt);
@@ -2143,10 +2169,22 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
         if (Math.abs(SC.spots[i] - DG.x) < 28 && S.min - (DG.lastPee || -999) > 6) { DG.lastPee = S.min; DG.dir = SC.spots[i] > DG.x ? 1 : -1; DG.state = 'pee'; DG.busyT = 1.1; DG.task = 'outpee'; return; }
       }
     }
-    if (SC.out && S.living && Math.random() < dt * 0.15 && !P.moving) { DG.state = 'sniff'; DG.busyT = 0.9; DG.task = 'anim'; return; }
-    var target = P.x - P.dir * 58, dx = target - DG.x;
-    if (Math.abs(dx) > 26) dogGo(target, Math.abs(dx) > 120, null);
-    else { DG.dir = P.dir; if (!P.moving && DG.state === 'idle' && Math.random() < dt * 0.4) DG.state = 'sit'; }
+    if (SC.out && S.living && Math.random() < dt * 0.15 && !P.moving && Math.abs(DG.v || 0) < 20) { DG.state = 'sniff'; DG.busyT = 0.9; DG.task = 'anim'; return; }
+    // 每一格都重新瞄準你身邊的位置，跟著你的速度走；狗在你前面就留在前面帶路，不會從你腳邊穿過去
+    var off = DG.x - P.x;
+    if (!DG.side || Math.abs(off) > 24) DG.side = off ? (off > 0 ? 1 : -1) : -P.dir;
+    var tx = P.x + DG.side * 58;
+    if (tx < SC.x0 + 10 || tx > SC.x1 - 10) { DG.side = -DG.side; tx = P.x + DG.side * 58; } // 走到路的盡頭就換邊
+    // 離太遠（例如停下來尿尿後）就衝刺追上；你停下時，狗只要在你身邊 34–120 px 內就原地停，不會衝過頭再走回來
+    var dx = tx - DG.x, pv = P.moving ? P.dir * PSPEED : 0, cap = (Math.abs(dx) > 140 ? 470 : 340) * (DG.d.senior ? 0.8 : 1);
+    var want = clamp(pv + clamp(dx * 4, -260, 260), -cap, cap), near = DG.side * (DG.x - P.x);
+    if (!P.moving && (Math.abs(dx) < 10 || (near > 34 && near < 120))) want = 0;
+    var nv = approach(DG.v || 0, want, 1100 * dt);
+    DG.run = Math.abs(nv) > 200;
+    if (want === 0 && Math.abs(nv) < 14) {
+      DG.v = 0; DG.moving = false; DG.dir = P.dir;
+      if (DG.state === 'idle' && Math.random() < dt * 0.4) DG.state = 'sit';
+    } else dogStep(DG, nv, dt);
   }
   function bedPerch() { if (SC.art) DG.perch = GY - HM.base - 4; }
   function restX() { return SC.L.dogbed + (S.owned.den ? 0 : 0); }
@@ -2680,8 +2718,9 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
   function drawDogEnt(c) {
     var D = DG, st = D.state;
     if (D.moving) st = 'idle';
-    if (D.moving && D.run && artOk('m_streak')) { var sk = ART.m_streak; c.save(); c.globalAlpha = 0.75; c.translate(D.x - D.dir * 40, GY - D.perch - 30); c.scale(D.dir * 0.22, 0.22); c.drawImage(sk, -sk.width, -sk.height / 2); c.restore(); }
-    var r = drawDog(c, D.x, GY - D.perch, D.d, { dir: D.dir, state: st, walk: D.walk, moving: D.moving, t: T, happy: D.happyT > 0 || (D.moving && D.run), hop: D.hop, collar: true });
+    var fast = D.moving && Math.abs(D.v || 0) > 260; // 速度線只在真的衝刺時出現，跟著主人小跑時不會一閃一閃
+    if (fast && artOk('m_streak')) { var sk = ART.m_streak; c.save(); c.globalAlpha = 0.75; c.translate(D.x - D.dir * 40, GY - D.perch - 30); c.scale(D.dir * 0.22, 0.22); c.drawImage(sk, -sk.width, -sk.height / 2); c.restore(); }
+    var r = drawDog(c, D.x, GY - D.perch, D.d, { dir: D.dir, state: st, walk: D.walk, moving: D.moving, speed: Math.abs(D.v || 0), t: T, happy: D.happyT > 0 || fast, hop: D.hop, collar: true });
     D.head = { x: r.hx, y: r.hy, top: r.top }; D.neck = r.cx != null ? { x: r.cx, y: r.cy } : null;
   }
   /* each walk frame's two hands in sheet px: [behind, in front] */
@@ -3059,10 +3098,22 @@ body.m-flat:has(#dlg:not([hidden]), #screen:not([hidden]), #recap:not([hidden]),
     if (SC.boss) bossUpdate(dt);
     SC.npcs.forEach(function (n) {
       if (!n.patrol) return;
-      if (Math.abs(P.x - n.x) < 160) { n.moving = false; return; }
-      n.t = (n.t || 0) - dt;
-      if (!n.moving && n.t <= 0) { n.tx = n.tx === n.patrol[0] ? n.patrol[1] : n.patrol[0]; n.moving = true; }
-      if (n.moving) { var ndx = n.tx - n.x; if (Math.abs(ndx) < 2) { n.moving = false; n.t = rand(2, 4); } else { n.x += Math.sign(ndx) * (n.look === 'sitter' ? 52 : 42) * dt; n.dir = Math.sign(ndx); n.walk = (n.walk || 0) + dt * 7; } }
+      // 路人巡邏：起步、停下都有加減速；步伐跟著走過的距離換（約 30 px 換一步），腳不會在地上滑
+      var top = n.look === 'sitter' ? 70 : 60, ndx = n.tx != null ? n.tx - n.x : 0, want = 0;
+      n.v = n.v || 0;
+      if (Math.abs(P.x - n.x) < 160) want = 0; // 你靠近時停下來跟你說話
+      else {
+        n.t = (n.t || 0) - dt;
+        if (!n.going && n.t <= 0) { n.tx = n.tx === n.patrol[0] ? n.patrol[1] : n.patrol[0]; n.going = true; ndx = n.tx - n.x; }
+        if (n.going) {
+          if (Math.abs(ndx) < 2) { n.going = false; n.t = rand(2, 4); }
+          else want = Math.sign(ndx) * Math.min(top, Math.sqrt(2 * 140 * Math.abs(ndx)) + 8);
+        }
+      }
+      n.v = approach(n.v, want, (want ? 160 : 320) * dt);
+      if (Math.abs(n.v) < 3 && !want) n.v = 0;
+      n.x += n.v * dt; n.moving = n.v !== 0;
+      if (n.moving) { n.dir = n.v > 0 ? 1 : -1; n.walk = (n.walk || 0) + Math.abs(n.v) * dt * Math.PI / 30; }
     });
     if (DG) updateDog(dt);
     updateBall(dt);
